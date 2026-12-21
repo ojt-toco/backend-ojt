@@ -1,0 +1,30 @@
+{
+  "name": "ojt-space-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express API for OJT team login and CRUD",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "nodemon": "nodemon server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "cors": "^2.8.6",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "overrides": {
+    "iconv-lite": "^0.6.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "wrangler": "^4.172.1"
+  }
+}
