@@ -57,18 +57,23 @@ test('login returns a bearer token for valid credentials and rejects invalid one
   token = result.token;
 });
 
-test('CRUD endpoints require authentication', async () => {
+test('public GET endpoints work without auth while write endpoints require authentication', async () => {
   const savedToken = token;
   token = null;
-  const response = await request('/api/tasks');
-  assert.equal(response.status, 401);
+  assert.equal((await request('/api/tasks')).status, 200);
+  assert.equal((await request('/api/students')).status, 200);
+  const writeResponse = await request('/api/tasks', {
+    method: 'POST',
+    body: JSON.stringify({ code: 'GM-99', title: 'Tanpa Login', team: 'gemini', status: 'todo' }),
+  });
+  assert.equal(writeResponse.status, 401);
   token = savedToken;
 });
 
 test('tasks support create, list, read, update, and delete', async () => {
   const created = await request('/api/tasks', {
     method: 'POST',
-    body: JSON.stringify({ title: 'Bangun API', team: 'gemini', status: 'todo' }),
+    body: JSON.stringify({ code: 'GM-01', title: 'Bangun API', team: 'gemini', status: 'todo' }),
   });
   assert.equal(created.status, 201);
   const task = await created.json();

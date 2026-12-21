@@ -44,27 +44,27 @@ function createApp(options = {}) {
   const auth = requireAuth(config.jwtSecret);
   const achievementRoutes = ["/api/achievements", "/api/students/:studentId/achievements"];
   achievementRoutes.forEach((routePath) => {
-    app.use(routePath, auth, async (req, res, next) => {
+    app.use(routePath, async (req, res, next) => {
       try {
         const store = await storePromise;
-        return createAchievementRouter(createAchievementController(store))(req, res, next);
+        return createAchievementRouter(createAchievementController(store), auth)(req, res, next);
       } catch (error) {
         return next(error);
       }
     });
   });
-  app.use("/api/tasks", auth, async (req, res, next) => {
+  app.use("/api/tasks", async (req, res, next) => {
     try {
       const store = await storePromise;
-      return createTasksRouter(createResourceController("tasks", store))(req, res, next);
+      return createTasksRouter(createResourceController("tasks", store), auth)(req, res, next);
     } catch (error) {
       return next(error);
     }
   });
-  app.use("/api/students", auth, async (req, res, next) => {
+  app.use("/api/students", async (req, res, next) => {
     try {
       const store = await storePromise;
-      return createStudentsRouter(createResourceController("students", store))(req, res, next);
+      return createStudentsRouter(createResourceController("students", store), auth)(req, res, next);
     } catch (error) {
       return next(error);
     }
