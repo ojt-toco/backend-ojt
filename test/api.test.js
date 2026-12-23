@@ -253,3 +253,196 @@ test('register creates a new user and allows logging in with those credentials',
   });
   assert.equal(tasksResponse.status, 200);
 });
+
+test('daily tasks enforce RBAC between member and pembimbing', async () => {
+  const memberARes = await request('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Member Satu',
+      email: 'member1@example.test',
+      password: 'password1234',
+      role: 'member',
+    }),
+  });
+  assert.equal(memberARes.status, 201);
+  const memberA = await memberARes.json();
+
+  const memberBRes = await request('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Member Dua',
+      email: 'member2@example.test',
+      password: 'password1234',
+      role: 'member',
+    }),
+  });
+  assert.equal(memberBRes.status, 201);
+  const memberB = await memberBRes.json();
+
+  const pembimbingRes = await request('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Pembimbing Satu',
+      email: 'pembimbing@example.test',
+      password: 'password1234',
+      role: 'pembimbing',
+    }),
+  });
+  assert.equal(pembimbingRes.status, 201);
+  const pembimbing = await pembimbingRes.json();
+  assert.equal(pembimbing.user.role, 'pembimbing');
+
+  // Member A creates a daily task
+  const createdRes = await fetch(`${baseUrl}/api/daily-tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${memberA.token}`,
+    },
+    body: JSON.stringify({
+      date: '2026-12-23',
+      title: 'Implementasi Login',
+      description: 'Mengerjakan halaman login dan validasi form.',
+      obstacles: 'Tidak ada kendala berarti.',
+      documentationUrl: 'https://example.com/doc',
+    }),
+  });
+  assert.equal(createdRes.status, 201);
+  const createdTask = await createdRes.json();
+  assert.equal(createdTask.feedbackStatus, 'pending');
+  assert.equal(createdTask.userId, memberA.user.id);
+
+  // Member A cannot set feedback on own daily task
+  const memberFeedbackAttempt = await fetch(`${baseUrl}/api/daily-tasks/${createdTask.id}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${memberA.token}`,
+    },
+    body: JSON.stringify({ feedback: 'Bagus sekali' }),
+  });
+  assert.equal(memberFeedbackAttempt.status, 403);
+
+  const memberFeedbackEndpoint = await fetch(`${baseUrl}/api/daily-tasks/${createdTask.id}/feedback`, {
+    method: 'PUT',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${memberA.token}`,
+    },
+    body: JSON.stringify({ feedback: 'Bagus sekali' }),
+  });
+  assert.equal(memberFeedbackEndpoint.status, 403);
+
+  // Member B cannot see or update Member A's daily task
+  const memberBList = await fetch(`${baseUrl}/api/daily-tasks`, {
+    headers: { authorization: `Bearer ${memberB.token}` },
+  });
+  assert.equal((await memberBList.json()).length, 0);
+
+  const memberBUpdate = await fetch(`${baseUrl}/api/daily-tasks/${createdTask.id}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${memberB.token}`,
+    },
+    body: JSON.stringify({ description: 'Diubah orang lain' }),
+  });
+  assert.equal(memberBUpdate.status, 403);
+
+  // Member A cannot list all members
+  const memberUsersRes = await fetch(`${baseUrl}/api/users`, {
+    headers: { authorization: `Bearer ${memberA.token}` },
+  });
+  assert.equal(memberUsersRes.status, 403);
+
+  // Pembimbing can list members and filter daily tasks
+  const usersRes = await fetch(`${baseUrl}/api/users?role=member`, {
+    headers: { authorization: `Bearer ${pembimbing.token}` },
+  });
+  assert.equal(usersRes.status, 200);
+  const membersList = await usersRes.json();
+  assert.ok(membersList.some((u) => u.id === memberA.user.id));
+
+  const pembimbingListRes = await fetch(
+    `${baseUrl}/api/daily-tasks?userId=${memberA.user.id}&date=2026-12-23`,
+    { headers: { authorization: `Bearer ${pembimbing.token}` } }
+  );
+  assert.equal(pembimbingListRes.status, 200);
+  const pembimbingTasks = await pembimbingListRes.json();
+  assert.equal(pembimbingTasks.length, 1);
+
+  // Pembimbing submits feedback
+  const feedbackRes = await fetch(`${baseUrl}/api/daily-tasks/${createdTask.id}/feedback`, {
+    method: 'PUT',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${pembimbing.token}`,
+    },
+    body: JSON.stringify({ feedback: 'Lanjutkan ke integrasi dashboard.' }),
+  });
+  assert.equal(feedbackRes.status, 200);
+  const reviewedTask = await feedbackRes.json();
+  assert.equal(reviewedTask.feedbackStatus, 'reviewed');
+  assert.equal(reviewedTask.feedback, 'Lanjutkan ke integrasi dashboard.');
+  assert.equal(reviewedTask.feedbackBy, 'Pembimbing Satu');
+
+  // Member A sees the feedback
+  const memberReadRes = await fetch(`${baseUrl}/api/daily-tasks/${createdTask.id}`, {
+    headers: { authorization: `Bearer ${memberA.token}` },
+  });
+  assert.equal(memberReadRes.status, 200);
+  const memberRead = await memberReadRes.json();
+  assert.equal(memberRead.feedback, 'Lanjutkan ke integrasi dashboard.');
+  assert.equal(memberRead.feedbackStatus, 'reviewed');
+
+  // Pembimbing cannot create a daily task on behalf of member
+  const pembimbingCreateRes = await fetch(`${baseUrl}/api/daily-tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${pembimbing.token}`,
+    },
+    body: JSON.stringify({ date: '2026-12-23', description: 'Laporan palsu' }),
+  });
+  assert.equal(pembimbingCreateRes.status, 403);
+
+  // Pembimbing cannot create, edit, or delete team tasks (/api/tasks)
+  const pembimbingTeamTaskRes = await fetch(`${baseUrl}/api/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${pembimbing.token}`,
+    },
+    body: JSON.stringify({ code: 'GM-88', title: 'Diubah Pembimbing', team: 'gemini', status: 'todo' }),
+  });
+  assert.equal(pembimbingTeamTaskRes.status, 403);
+});
+
+test('authenticated user can delete their own account', async () => {
+  const regRes = await request('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Akun Hapus',
+      email: 'hapus@example.test',
+      password: 'password1234',
+      role: 'member',
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const reg = await regRes.json();
+
+  const delRes = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${reg.token}` },
+  });
+  assert.equal(delRes.status, 200);
+
+  const loginAfterDelete = await request('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'hapus@example.test',
+      password: 'password1234',
+    }),
+  });
+  assert.equal(loginAfterDelete.status, 401);
+});

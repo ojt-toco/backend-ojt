@@ -3,11 +3,13 @@ const cors = require("cors");
 const { createAuthController } = require("./controllers/auth.controller");
 const { createResourceController } = require("./controllers/resource.controller");
 const { createAchievementController } = require("./controllers/achievement.controller");
-const { requireAuth } = require("./middleware/auth");
+const { createDailyTaskController } = require("./controllers/daily-task.controller");
+const { requireAuth, requireRole } = require("./middleware/auth");
 const { createAuthRouter } = require("./routes/auth.routes");
 const { createTasksRouter } = require("./routes/tasks.routes");
 const { createStudentsRouter } = require("./routes/students.routes");
 const { createAchievementRouter } = require("./routes/achievements.routes");
+const { createDailyTasksRouter } = require("./routes/daily-tasks.routes");
 const { createJsonStore } = require("./lib/json-store");
 const { createSupabaseStore } = require("./lib/supabase-store");
 
@@ -42,6 +44,17 @@ function createApp(options = {}) {
   app.use("/api/auth", createAuthRouter(authController));
 
   const auth = requireAuth(config.jwtSecret);
+  const memberOrAdmin = requireRole("member", "admin");
+  app.delete("/api/auth/me", auth, authController.deleteAccount);
+  app.get("/api/users", auth, requireRole("pembimbing", "admin"), authController.listMembers);
+  app.use("/api/daily-tasks", async (req, res, next) => {
+    try {
+      const store = await storePromise;
+      return createDailyTasksRouter(createDailyTaskController(store), auth)(req, res, next);
+    } catch (error) {
+      return next(error);
+    }
+  });
   const achievementRoutes = ["/api/achievements", "/api/students/:studentId/achievements"];
   achievementRoutes.forEach((routePath) => {
     app.use(routePath, async (req, res, next) => {
@@ -56,7 +69,9 @@ function createApp(options = {}) {
   app.use("/api/tasks", async (req, res, next) => {
     try {
       const store = await storePromise;
-      return createTasksRouter(createResourceController("tasks", store), auth)(req, res, next);
+      const writeGuard = (req2, res2, next2) =>
+        auth(req2, res2, (err) => (err ? next2(err) : memberOrAdmin(req2, res2, next2)));
+      return createTasksRouter(createResourceController("tasks", store), writeGuard)(req, res, next);
     } catch (error) {
       return next(error);
     }

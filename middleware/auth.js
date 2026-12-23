@@ -16,4 +16,14 @@ function requireAuth(jwtSecret) {
   };
 }
 
-module.exports = { requireAuth };
+function requireRole(...allowedRoles) {
+  return function authorize(req, res, next) {
+    const role = String(req.user?.role || '').toLowerCase();
+    if (!allowedRoles.includes(role)) {
+      return res.status(403).json({ error: 'Anda tidak memiliki akses untuk tindakan ini.' });
+    }
+    return next();
+  };
+}
+
+module.exports = { requireAuth, requireRole };
